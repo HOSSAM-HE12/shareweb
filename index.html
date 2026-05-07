@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>مشاركة الشاشة والكاميرا | جلسات مباشرة</title>
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+    <!-- Simple Peer Library لتسهيل WebRTC -->
+    <script src="https://cdn.jsdelivr.net/npm/simple-peer@9.11.1/simplepeer.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        body {
+            background: linear-gradient(145deg, #1a1e2c 0%, #0f121c 100%);
+            min-height: 100vh;
+            padding: 20px;
+            color: #eee;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        h1 {
+            text-align: center;
+            font-weight: 500;
+            font-size: 2rem;
+            margin-bottom: 20px;
+            background: linear-gradient(135deg, #a0c0ff, #60a0ff);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            letter-spacing: -0.5px;
+        }
+        .sub {
+            text-align: center;
+            margin-bottom: 30px;
+            opacity: 0.8;
+        }
+        /* الفيديوهات */
+        .video-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 25px;
+            margin-bottom: 30px;
+        }
+        .video-card {
+            background: rgba(0,0,0,0.4);
+            border-radius: 28px;
+            backdrop-filter: blur(8px);
+            overflow: hidden;
+            box-shadow: 0 20px 35px -12px rgba(0,0,0,0.5);
+            border: 1px solid rgba(255,255,255,0.15);
+            transition: transform 0.2s;
+        }
+        .video-card:hover {
+            transform: scale(0.99);
+        }
+        .video-label {
+            background: rgba(0,0,0,0.7);
+            padding: 10px 16px;
+            font-size: 0.9rem;
+            font-weight: 500;
+            backdrop-filter: blur(4px);
+            border-bottom: 1px solid rgba(255,255,255,0.2);
+        }
+        video {
+            width: 100%;
+            background: #111;
+            aspect-ratio: 16 / 9;
+            object-fit: cover;
+            display: block;
+        }
+        /* عناصر التحكم */
+        .controls {
+            background: rgba(30,35,48,0.85);
+            backdrop-filter: blur(12px);
+            border-radius: 60px;
+            padding: 20px 30px;
+            margin-bottom: 30px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 16px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        button {
+            background: #2a2f3f;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 50px;
+            font-weight: bold;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: 0.2s;
+            color: white;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            backdrop-filter: blur(4px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+        }
+        button i { font-style: normal; font-weight: bold; font-size: 1.2rem; }
+        button.primary {
+            background: #3b82f6;
+            box-shadow: 0 0 10px rgba(59,130,246,0.5);
+        }
+        button.primary:hover {
+            background: #2563eb;
+            transform: translateY(-2px);
+        }
+        button.warning {
+            background: #eab308;
+            color: #1e1e2a;
+        }
+        button.danger {
+            background: #dc2626;
+        }
+        button:hover {
+            filter: brightness(1.05);
+            transform: translateY(-2px);
+        }
+        .room-panel {
+            background: #1e1f2c;
+            padding: 15px 25px;
+            border-radius: 48px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        input {
+            background: #0b0d14;
+            border: 1px solid #3a4055;
+            padding: 12px 20px;
+            border-radius: 48px;
+            color: white;
+            font-size: 1rem;
+            outline: none;
+            width: 240px;
+            text-align: center;
+        }
+        .status {
+            text-align: center;
+            background: #00000066;
+            border-radius: 40px;
+            padding: 10px;
+            margin-top: 15px;
+            font-size: 0.85rem;
+        }
+        .flex-btns {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            justify-content: center;
+        }
+        @media (max-width: 800px) {
+            .video-grid { grid-template-columns: 1fr; }
+            .controls { border-radius: 32px; }
+        }
+        .badge {
+            background: #00a86b;
+            border-radius: 30px;
+            padding: 4px 12px;
+            font-size: 0.75rem;
+            margin-left: 8px;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🎥 مشاركة الشاشة + الكاميرا والصوت</h1>
+    <div class="sub">🔹 جلسات مباشرة مشفرة عبر WebRTC و Firebase</div>
+
+    <div class="room-panel">
+        <input type="text" id="roomIdInput" placeholder="معرف الغرفة (مثال: room123)" autocomplete="off">
+        <button id="createRoomBtn" class="primary">🚀 إنشاء غرفة (مضيف)</button>
+        <button id="joinRoomBtn">🔗 انضم للغرفة (مستلم)</button>
+        <button id="leaveRoomBtn" class="danger">🚪 مغادرة الغرفة</button>
+    </div>
+
+    <div class="video-grid">
+        <div class="video-card">
+            <div class="video-label">📡 البث المحلي (أنت) <span id="localSourceBadge" class="badge">الكاميرا</span></div>
+            <video id="localVideo" autoplay playsinline muted></video>
+        </div>
+        <div class="video-card">
+            <div class="video-label">👥 البث البعيد (الشريك)</div>
+            <video id="remoteVideo" autoplay playsinline></video>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button id="startCamBtn">📷 تشغيل الكاميرا + الميكروفون</button>
+        <button id="shareScreenBtn">🖥️ مشاركة الشاشة (فيديو + صوت الميكروفون)</button>
+        <button id="stopMediaBtn">⏹️ إيقاف الوسائط</button>
+    </div>
+    <div class="status" id="statusMsg">⚡ الحالة: جاهز. أنشئ غرفة أو انضم إلى واحدة.</div>
+</div>
+
+<script>
+    // -------------------  Firebase Configuration (المقدمة) -------------------
+    const firebaseConfig = {
+        apiKey: "AIzaSyBOMFIktVBcnPINAVrohbgZ5s6iAcNQH1o",
+        authDomain: "abubakr-school.firebaseapp.com",
+        databaseURL: "https://abubakr-school-default-rtdb.firebaseio.com",
+        projectId: "abubakr-school",
+        storageBucket: "abubakr-school.firebasestorage.app",
+        messagingSenderId: "437714904849",
+        appId: "1:437714904849:web:e49d4d04db2855a4334eb0"
+    };
+    // تهيئة Firebase
+    firebase.initializeApp(firebaseConfig);
+    const database = firebase.database();
+
+    // -------------------  متغيرات التطبيق -------------------
+    let localStream = null;          // التيار المحلي (كاميرا/شاشة مع صوت)
+    let peerConnection = null;       // كائن simple-peer
+    let currentRoomId = null;        // رقم الغرفة الحالية
+    let isInitiator = false;          // هل أنا منشئ الغرفة؟
+    let clientId = Math.random().toString(36).substring(2, 10);   // معرف فريد لهذا المتصفح
+    let currentSourceType = "camera"; // "camera" or "screen"
+    let signalingRef = null;          // مرجع قاعدة البيانات للاستماع
+    let remoteStream = null;          // تخزين التيار البعيد للعرض
+
+    // عناصر DOM
+    const localVideo = document.getElementById('localVideo');
+    const remoteVideo = document.getElementById('remoteVideo');
+    const statusDiv = document.getElementById('statusMsg');
+    const roomIdInput = document.getElementById('roomIdInput');
+    const localSourceBadge = document.getElementById('localSourceBadge');
+
+    // مساعدة لتحديث الحالة
+    function updateStatus(text, isError = false) {
+        statusDiv.innerHTML = `📢 ${text}`;
+        if (isError) {
+            statusDiv.style.background = "#dc262622";
+            statusDiv.style.borderLeft = "4px solid #dc2626";
+        } else {
+            statusDiv.style.background = "#00000066";
+            statusDiv.style.borderLeft = "4px solid #3b82f6";
+        }
+        console.log(`[Status] ${text}`);
+    }
+
+    // إغلاق الاتصال وتنظيف Firebase
+    function leaveRoom() {
+        if (peerConnection) {
+            peerConnection.destroy();
+            peerConnection = null;
+        }
+        if (signalingRef) {
+            signalingRef.off();
+            signalingRef = null;
+        }
+        if (currentRoomId) {
+            // تنظيف بيانات الإشارات من القاعدة (اختياري)
+            const roomSignalsRef = database.ref(`rooms/${currentRoomId}/signals`);
+            roomSignalsRef.remove().catch(e=>console.warn);
+            currentRoomId = null;
+        }
+        isInitiator = false;
+        updateStatus("تم مغادرة الغرفة. يمكنك إنشاء غرفة جديدة أو الانضمام.");
+        // لا نوقف التيار المحلي حتى يتمكن من استخدامه مرة أخرى
+    }
+
+    // إعادة ضبط التيار البعيد (فيديو)
+    function resetRemoteVideo() {
+        if (remoteVideo.srcObject) {
+            remoteVideo.srcObject.getTracks().forEach(track => track.stop());
+            remoteVideo.srcObject = null;
+        }
+        remoteVideo.srcObject = new MediaStream(); // لتفريغ الصورة
+    }
+
+    // إنشاء peer connection بعد تجهيز localStream
+    async function initPeerWithStream(streamToSend, roomId, initiatorFlag) {
+        if (peerConnection) {
+            peerConnection.destroy();
+            peerConnection = null;
+        }
+        if (signalingRef) signalingRef.off();
+
+        // إعداد إشارات Firebase
+        const roomRef = database.ref(`rooms/${roomId}/signals`);
+        signalingRef = roomRef;
+
+        // إنشاء SimplePeer
+        const config = { initiator: initiatorFlag, trickle: true, stream: streamToSend };
+        const peer = new SimplePeer(config);
+
+        peer.on('signal', data => {
+            // إرسال الإشارة إلى الغرفة في Firebase مع clientId
+            const signalPayload = {
+                from: clientId,
+                signal: data,
+                timestamp: Date.now()
+            };
+            roomRef.push(signalPayload).catch(err => console.warn("Signal send error", err));
+        });
+
+        peer.on('stream', remoteStreamObj => {
+            // استلام التيار البعيد وعرضه
+            console.log("🔥 استقبال التيار البعيد", remoteStreamObj);
+            remoteStream = remoteStreamObj;
+            remoteVideo.srcObject = remoteStreamObj;
+            updateStatus("✅ تم الاتصال! يتم استقبال الفيديو البعيد.");
+        });
+
+        peer.on('error', err => {
+            console.error("Peer error", err);
+            updateStatus(`⚠️ خطأ في الاتصال: ${err.message}`, true);
+        });
+
+        peer.on('close', () => {
+            updateStatus("🔌 تم قطع الاتصال عن بُعد.");
+            resetRemoteVideo();
+            if (currentRoomId) {
+                // لا نغادر تلقائياً لكن نحذف مرجع الإشارات
+            }
+        });
+
+        peer.on('connect', () => {
+            updateStatus("🔗 تم إنشاء قناة البيانات (اتصال كامل).");
+        });
+
+        // الإستماع إلى الإشارات الواردة من الطرف الآخر
+        roomRef.on('child_added', snapshot => {
+            const data = snapshot.val();
+            if (data && data.from !== clientId && data.signal) {
+                // تجاهل إشاراتنا الذاتية
+                try {
+                    peer.signal(data.signal);
+                } catch (e) {
+                    console.warn("Failed to signal", e);
+                }
+            }
+        });
+
+        peerConnection = peer;
+        return peer;
+    }
+
+    // تبديل التيار المحلي (بين الكاميرا والشاشة) مع الاحتفاظ بالاتصال
+    async function replaceLocalStream(newStream, newType) {
+        if (!peerConnection) {
+            // في حال عدم وجود اتصال نقوم فقط بتحديث التيار المحلي للعرض
+            if (localStream) {
+                localStream.getTracks().forEach(track => track.stop());
+            }
+            localStream = newStream;
+            localVideo.srcObject = newStream;
+            currentSourceType = newType;
+            localSourceBadge.innerText = newType === "camera" ? "الكاميرا" : "شاشة + ميكروفون";
+            updateStatus(`التيار المحلي: ${newType === "camera" ? "كاميرا" : "مشاركة شاشة"} (لا يوجد اتصال نشط)`);
+            return;
+        }
+
+        // يوجد اتصال: نريد استبدال التيار في peer بطريقة سلسة
+        // simple-peer يسمح بإزالة التيار القديم وإضافة الجديد (renegotiation)
+        if (localStream) {
+            // إيقاف المسارات القديمة (اختياري لكن نظيف)
+            localStream.getTracks().forEach(track => {
+                if (peerConnection._pc && peerConnection._pc.getSenders) {
+                    const sender = peerConnection._pc.getSenders().find(s => s.track === track);
+                    if (sender) peerConnection.removeStream(localStream); // simple-peer's method
+                }
+            });
+            // لا نوقف المسارات حفاظًا على المصادر
+        }
+        // إضافة التيار الجديد
+        try {
+            peerConnection.addStream(newStream);
+            // تحديث التيار المحلي والعرض
+            if (localStream && localStream !== newStream) {
+                // لا نوقف القديم كلياً لتفادي قطع الميكروفون فجأة، لكننا نستبدل المتغير
+            }
+            localStream = newStream;
+            localVideo.srcObject = newStream;
+            currentSourceType = newType;
+            localSourceBadge.innerText = newType === "camera" ? "الكاميرا" : "شاشة + ميكروفون";
+            updateStatus(`✅ تم تغيير المصدر إلى ${newType === "camera" ? "كاميرا" : "الشاشة"} مع استمرار المكالمة.`);
+            // إعادة التفاوض يتم تلقائياً بواسطة addStream
+        } catch (err) {
+            console.error("استبدال التيار فشل", err);
+            updateStatus("فشل تبديل المصدر، حاول إعادة الاتصال.", true);
+        }
+    }
+
+    // الحصول على كاميرا + ميكروفون
+    async function getCameraWithMic() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+            return stream;
+        } catch (err) {
+            console.error("خطأ في الكاميرا", err);
+            updateStatus("لا يمكن الوصول للكاميرا/الميكروفون: " + err.message, true);
+            throw err;
+        }
+    }
+
+    // الحصول على مشاركة الشاشة (فيديو فقط) لكن الصوت من الميكروفون نضمّنه لاحقا
+    async function getScreenWithMic() {
+        try {
+            // نطلب الشاشة (فيديو + صوت النظام اختياري ولكن قد يكون مطلوب، لكننا سنضيف ميكروفون منفصل)
+            const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+            // عادة audio:true يلتقط صوت النظام فقط إن أمكن
+            // لكن لضمان وجود ميكروفون منفصل، سنقوم بدمج مسار الميكروفون إذا وجد من الكاميرا السابقة أو نطلب ميكروفون جديد
+            let micStream = null;
+            try {
+                micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            } catch(e) { console.warn("لا يمكن إضافة ميكروفون منفصل", e); }
+            
+            if (micStream && micStream.getAudioTracks().length > 0) {
+                // دمج المسارات: فيديو من screenStream وصوت من micStream
+                const combinedStream = new MediaStream();
+                screenStream.getVideoTracks().forEach(track => combinedStream.addTrack(track));
+                micStream.getAudioTracks().forEach(track => combinedStream.addTrack(track));
+                // إغلاق المسارات الزائدة من screenStream audio إن وجدت
+                screenStream.getAudioTracks().forEach(track => track.stop());
+                return combinedStream;
+            } else {
+                // في حالة فشل الميكروفون نستخدم الصوت من الشاشة إذا كان موجوداً
+                return screenStream;
+            }
+        } catch (err) {
+            console.error("مشاركة الشاشة فشلت", err);
+            updateStatus("لا يمكن مشاركة الشاشة: " + err.message, true);
+            throw err;
+        }
+    }
+
+    // بدء الكاميرا وتطبيقها محلياً وتحديث الاتصال
+    async function startCameraAndUpdate() {
+        try {
+            const camStream = await getCameraWithMic();
+            if (peerConnection && localStream) {
+                await replaceLocalStream(camStream, "camera");
+            } else {
+                // فقط تحديث التيار المحلي
+                if (localStream) localStream.getTracks().forEach(t => t.stop());
+                localStream = camStream;
+                localVideo.srcObject = camStream;
+                currentSourceType = "camera";
+                localSourceBadge.innerText = "الكاميرا";
+                updateStatus("الكاميرا والميكروفون نشط محلياً");
+                // لو كان هناك peer connection بالفعل (بدون تيار) نضيفه
+                if (peerConnection && !localStream) {
+                    peerConnection.addStream(camStream);
+                }
+            }
+        } catch(e) { }
+    }
+
+    // مشاركة الشاشة + الميكروفون
+    async function startScreenAndUpdate() {
+        try {
+            const screenCombined = await getScreenWithMic();
+            if (peerConnection && localStream) {
+                await replaceLocalStream(screenCombined, "screen");
+            } else {
+                if (localStream) localStream.getTracks().forEach(t => t.stop());
+                localStream = screenCombined;
+                localVideo.srcObject = screenCombined;
+                currentSourceType = "screen";
+                localSourceBadge.innerText = "مشاركة شاشة";
+                updateStatus("شاشة + ميكروفون نشط محلياً");
+                if (peerConnection && !localStream) {
+                    peerConnection.addStream(screenCombined);
+                }
+            }
+        } catch(e) { }
+    }
+
+    // إنشاء غرفة (مضيف)
+    async function createRoom() {
+        let roomId = roomIdInput.value.trim();
+        if (!roomId) {
+            roomId = "room_" + Math.random().toString(36).substring(2, 10);
+            roomIdInput.value = roomId;
+        }
+        if (currentRoomId) leaveRoom();
+        // الحصول على التيار أولاً (إذا لم يكن موجوداً نبدأ كاميرا)
+        if (!localStream) {
+            try {
+                await startCameraAndUpdate();
+            } catch(e) { updateStatus("يجب منح صلاحيات الكاميرا أولاً", true); return; }
+        }
+        if (!localStream || localStream.getTracks().length === 0) {
+            updateStatus("لا يوجد تيار وسائط، اضغط تشغيل الكاميرا أولاً", true);
+            return;
+        }
+        currentRoomId = roomId;
+        isInitiator = true;
+        updateStatus(`🚀 تم إنشاء الغرفة: ${roomId}. انتظر اتصال الطرف الآخر...`);
+        try {
+            await initPeerWithStream(localStream, roomId, true);
+        } catch(err) {
+            updateStatus("فشل الاتصال: " + err.message, true);
+            currentRoomId = null;
+        }
+    }
+
+    // الانضمام إلى غرفة (مستلم)
+    async function joinRoom() {
+        const roomId = roomIdInput.value.trim();
+        if (!roomId) {
+            updateStatus("يرجى إدخال معرف الغرفة", true);
+            return;
+        }
+        if (currentRoomId) leaveRoom();
+        if (!localStream) {
+            try {
+                await startCameraAndUpdate();
+            } catch(e) { updateStatus("يجب تفعيل الكاميرا أولاً", true); return; }
+        }
+        if (!localStream || localStream.getTracks().length === 0) {
+            updateStatus("الرجاء تشغيل الكاميرا قبل الانضمام", true);
+            return;
+        }
+        currentRoomId = roomId;
+        isInitiator = false;
+        updateStatus(`🔗 جاري الانضمام إلى الغرفة: ${roomId}...`);
+        try {
+            await initPeerWithStream(localStream, roomId, false);
+        } catch(err) {
+            updateStatus("فشل الانضمام", true);
+            currentRoomId = null;
+        }
+    }
+
+    // إيقاف كل الوسائط المحلية وتنظيف جزئي
+    function stopAllMedia() {
+        if (localStream) {
+            localStream.getTracks().forEach(track => {
+                track.stop();
+            });
+            localStream = null;
+            localVideo.srcObject = null;
+        }
+        if (peerConnection) {
+            peerConnection.destroy();
+            peerConnection = null;
+        }
+        if (signalingRef) {
+            signalingRef.off();
+            signalingRef = null;
+        }
+        resetRemoteVideo();
+        currentRoomId = null;
+        updateStatus("تم إيقاف جميع الوسائط وقطع الاتصال.");
+        localSourceBadge.innerText = "---";
+    }
+
+    // ربط الأزرار
+    document.getElementById('createRoomBtn').onclick = () => createRoom();
+    document.getElementById('joinRoomBtn').onclick = () => joinRoom();
+    document.getElementById('leaveRoomBtn').onclick = () => leaveRoom();
+    document.getElementById('startCamBtn').onclick = () => startCameraAndUpdate();
+    document.getElementById('shareScreenBtn').onclick = () => startScreenAndUpdate();
+    document.getElementById('stopMediaBtn').onclick = () => stopAllMedia();
+
+    // تنظيف عند إغلاق الصفحة
+    window.addEventListener('beforeunload', () => {
+        if (localStream) localStream.getTracks().forEach(t => t.stop());
+        if (peerConnection) peerConnection.destroy();
+        if (signalingRef) signalingRef.off();
+    });
+
+    // إظهار النص التمهيدي
+    updateStatus("جاهز: اختر كاميرا أولاً، ثم أنشئ غرفة أو انضم.");
+</script>
+</body>
+</html>
